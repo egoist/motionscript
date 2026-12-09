@@ -1,4 +1,4 @@
-import type { Child, ContainerProps, VNode } from "./jsframe"
+import type { Child, ContainerProps, VNode } from "./motionscript"
 
 export function jsx(type: unknown, props: Record<string, unknown> | null): VNode
 export function jsxs(type: unknown, props: Record<string, unknown> | null): VNode

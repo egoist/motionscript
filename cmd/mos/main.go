@@ -3,7 +3,7 @@ package main
 import (
 	"os"
 
-	"github.com/egoist/jsframe/internal/cli"
+	"github.com/egoist/motionscript/internal/cli"
 )
 
 func main() {

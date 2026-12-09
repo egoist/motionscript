@@ -8,14 +8,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/jsframe/internal/assets"
+	"github.com/egoist/motionscript/internal/assets"
 	"github.com/egoist/mygo/plugins/render"
 )
 
 func TestRenderTSXStillAndAnimation(t *testing.T) {
 	dir := t.TempDir()
 	entry := filepath.Join(dir, "video.tsx")
-	src := `import { defineVideo, Column, Box, Text, interpolate, spring, ease } from "jsframe"
+	src := `import { defineVideo, Column, Box, Text, interpolate, spring, ease } from "motionscript"
 
 export default defineVideo({
   width: 320,
@@ -84,7 +84,7 @@ func TestMultiFileTSAndJSONImportAndMultiWorkerFrames(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "helper.ts"), []byte(`
-import { Box, Text } from "jsframe"
+import { Box, Text } from "motionscript"
 export function Pill(text: string, opacity: number) {
   return Box({ padding: [8, 16], radius: 12, background: "#38bdf8", opacity }, Text({ color: "#020617", fontSize: 18 }, text))
 }
@@ -93,7 +93,7 @@ export function Pill(text: string, opacity: number) {
 	}
 	entry := filepath.Join(dir, "main.ts")
 	if err := os.WriteFile(entry, []byte(`
-import { defineVideo, Column, interpolate } from "jsframe"
+import { defineVideo, Column, interpolate } from "motionscript"
 import data from "./data.json"
 import { Pill } from "./helper"
 
@@ -153,7 +153,7 @@ func TestRenderVideoWithAudioCanvasPathAndCode(t *testing.T) {
 	src := `import {
   defineVideo, Stack, Column, Sequence, Audio, Canvas, Path, Code,
   Text, linearGradient, synthSound, interpolate
-} from "jsframe"
+} from "motionscript"
 
 const beep = synthSound(0.25, (t) => 0.2 * Math.exp(-8 * t) * Math.sin(2 * Math.PI * 440 * t))
 const grad = linearGradient({ from: "#22d3ee", to: "#a855f7", angle: 90, oklab: true })
@@ -216,7 +216,7 @@ export default defineVideo({
 func TestRuntimeErrorReportsAccurateLineNumber(t *testing.T) {
 	dir := t.TempDir()
 	entry := filepath.Join(dir, "boom.tsx")
-	src := `import { defineVideo, Box } from "jsframe"
+	src := `import { defineVideo, Box } from "motionscript"
 
 export default defineVideo({
   width: 160,
@@ -261,7 +261,7 @@ export default defineVideo({
 func TestSelfClosingElementHasNoSpuriousZeroChild(t *testing.T) {
 	dir := t.TempDir()
 	entry := filepath.Join(dir, "blank.tsx")
-	src := `import { defineVideo, Box } from "jsframe"
+	src := `import { defineVideo, Box } from "motionscript"
 
 export default defineVideo({
   width: 120,

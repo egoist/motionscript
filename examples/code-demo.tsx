@@ -11,9 +11,9 @@ import {
   interpolate,
   linearGradient,
   spring,
-} from "jsframe"
+} from "motionscript"
 
-const snippet = `import { defineVideo, Column, Text, spring } from "jsframe"
+const snippet = `import { defineVideo, Column, Text, spring } from "motionscript"
 
 export default defineVideo({
   width: 1920,

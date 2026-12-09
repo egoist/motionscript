@@ -4,8 +4,8 @@ import (
 	"fmt"
 
 	"github.com/MoeForge/moejs/engine"
-	"github.com/egoist/jsframe/internal/assets"
-	"github.com/egoist/jsframe/internal/color"
+	"github.com/egoist/motionscript/internal/assets"
+	"github.com/egoist/motionscript/internal/color"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )

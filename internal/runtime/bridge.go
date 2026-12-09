@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/MoeForge/moejs/engine"
-	"github.com/egoist/jsframe/internal/assets"
-	"github.com/egoist/jsframe/internal/color"
+	"github.com/egoist/motionscript/internal/assets"
+	"github.com/egoist/motionscript/internal/color"
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/plugins/render"
 	s "github.com/egoist/mygo/style"

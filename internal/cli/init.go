@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/egoist/jsframe/internal/types"
+	"github.com/egoist/motionscript/internal/types"
 )
 
 const starterVideoTSX = `import {
@@ -23,7 +23,7 @@ const starterVideoTSX = `import {
   radialGradient,
   spring,
   synthSound,
-} from "jsframe"
+} from "motionscript"
 
 // Procedural pluck sound — zero external audio files required!
 const chime = synthSound(0.55, (t) => {
@@ -57,7 +57,7 @@ export default defineVideo({
   scale: 2,
   background: "#020617",
   defaultProps: {
-    title: "jsframe",
+    title: "MotionScript",
     subtitle: "Write videos in TypeScript. Render natively on GPU.",
   },
   render(frame, props) {
@@ -150,16 +150,16 @@ const starterTSConfig = `{
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "jsx": "react-jsx",
-    "jsxImportSource": "jsframe",
+    "jsxImportSource": "motionscript",
     "strict": true,
     "noEmit": true,
     "baseUrl": ".",
     "paths": {
-      "jsframe": ["./.jsframe/jsframe.d.ts"],
-      "jsframe/*": ["./.jsframe/*.d.ts"]
+      "motionscript": ["./.motionscript/motionscript.d.ts"],
+      "motionscript/*": ["./.motionscript/*.d.ts"]
     }
   },
-  "include": ["**/*.ts", "**/*.tsx", ".jsframe/**/*.d.ts"]
+  "include": ["**/*.ts", "**/*.tsx", ".motionscript/**/*.d.ts"]
 }
 `
 
@@ -206,8 +206,8 @@ func runInit(args []string) error {
 	if dir != "." {
 		fmt.Printf("  cd %s\n", dir)
 	}
-	fmt.Println("  jsframe preview video.tsx     # live native preview with hot reload")
-	fmt.Println("  jsframe render video.tsx      # render to video.mp4 on GPU")
+	fmt.Println("  mos preview video.tsx     # live native preview with hot reload")
+	fmt.Println("  mos render video.tsx      # render to video.mp4 on GPU")
 	return nil
 }
 

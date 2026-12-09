@@ -8,7 +8,7 @@ import (
 )
 
 func TestTransformBasicAndLinePreservation(t *testing.T) {
-	src := `import { Column, Text } from "jsframe"
+	src := `import { Column, Text } from "motionscript"
 
 type Props = {
   title: string

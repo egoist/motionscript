@@ -6,19 +6,19 @@ import (
 	"path/filepath"
 )
 
-//go:embed jsframe.d.ts
-var JSFrameDTS string
+//go:embed motionscript.d.ts
+var MotionScriptDTS string
 
 //go:embed jsx-runtime.d.ts
 var JSXRuntimeDTS string
 
-// WriteToDir writes jsframe.d.ts and jsx-runtime.d.ts into <dir>/.jsframe/.
+// WriteToDir writes motionscript.d.ts and jsx-runtime.d.ts into <dir>/.motionscript/.
 func WriteToDir(dir string) (string, error) {
-	outDir := filepath.Join(dir, ".jsframe")
+	outDir := filepath.Join(dir, ".motionscript")
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(filepath.Join(outDir, "jsframe.d.ts"), []byte(JSFrameDTS), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(outDir, "motionscript.d.ts"), []byte(MotionScriptDTS), 0o644); err != nil {
 		return "", err
 	}
 	if err := os.WriteFile(filepath.Join(outDir, "jsx-runtime.d.ts"), []byte(JSXRuntimeDTS), 0o644); err != nil {

@@ -13,7 +13,7 @@ import (
 
 	"github.com/MoeForge/moejs"
 	"github.com/MoeForge/moejs/engine"
-	"github.com/egoist/jsframe/internal/color"
+	"github.com/egoist/motionscript/internal/color"
 	"github.com/egoist/mygo/plugins/render"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"

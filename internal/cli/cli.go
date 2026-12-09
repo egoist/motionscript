@@ -17,9 +17,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/egoist/jsframe/internal/assets"
-	"github.com/egoist/jsframe/internal/preview"
-	"github.com/egoist/jsframe/internal/runtime"
+	"github.com/egoist/motionscript/internal/assets"
+	"github.com/egoist/motionscript/internal/preview"
+	"github.com/egoist/motionscript/internal/runtime"
 	"github.com/egoist/mygo/plugins/render"
 	"github.com/egoist/mygo/ui"
 )
@@ -27,7 +27,7 @@ import (
 // Version is overridden via ldflags at release build time.
 var Version = "0.1.0"
 
-// Run executes the jsframe CLI with args (typically os.Args[1:]).
+// Run executes the mos (MotionScript) CLI with args (typically os.Args[1:]).
 func Run(args []string) int {
 	if len(args) == 0 {
 		printUsage(os.Stdout)
@@ -56,13 +56,13 @@ func Run(args []string) int {
 	case "fonts":
 		err = runFonts(rest)
 	case "version", "-v", "--version":
-		fmt.Printf("jsframe %s\n", Version)
+		fmt.Printf("mos %s\n", Version)
 		return 0
 	case "help", "-h", "--help":
 		printUsage(os.Stdout)
 		return 0
 	default:
-		// Convenience: if user runs `jsframe video.tsx ...`, default to `render`!
+		// Convenience: if user runs `mos video.tsx ...`, default to `render`!
 		if looksLikeFile(cmd) {
 			err = runRender(args)
 		} else {
@@ -93,10 +93,10 @@ func looksLikeFile(arg string) bool {
 }
 
 func printUsage(w io.Writer) {
-	fmt.Fprintf(w, `jsframe %s — Zero-dependency programmatic video renderer (moejs + mygo)
+	fmt.Fprintf(w, `mos %s — MotionScript: Zero-dependency programmatic video renderer (moejs + mygo)
 
 Usage:
-  jsframe <command> [options] <entry>
+  mos <command> [options] <entry>
 
 Commands:
   render  <entry>   Render a JS/TS/JSX/TSX composition to MP4/MOV/WebM
@@ -105,19 +105,19 @@ Commands:
   preview <entry>   Open native GPU preview window with hot reload
   inspect <entry>   Print composition metadata (dimensions, fps, duration, exports)
   init    [dir]     Scaffold a starter video.tsx, tsconfig.json, and .d.ts types
-  types   [dir]     Write/refresh .jsframe/*.d.ts TypeScript definitions
+  types   [dir]     Write/refresh .motionscript/*.d.ts TypeScript definitions
   fonts             List installed system font families
-  version           Show jsframe version
+  version           Show mos version
 
 Examples:
-  jsframe init my-video
-  jsframe preview video.tsx
-  jsframe render video.tsx -o out.mp4
-  jsframe render video.tsx --codec hevc --fps 60 --props '{"title":"Launch"}'
-  jsframe still video.tsx --frame 45 -o thumb.png
-  jsframe frames video.tsx -o frames/%%04d.png
+  mos init my-video
+  mos preview video.tsx
+  mos render video.tsx -o out.mp4
+  mos render video.tsx --codec hevc --fps 60 --props '{"title":"Launch"}'
+  mos still video.tsx --frame 45 -o thumb.png
+  mos frames video.tsx -o frames/%%04d.png
 
-Run "jsframe <command> --help" for command-specific options.
+Run "mos <command> --help" for command-specific options.
 `, Version)
 }
 
@@ -192,7 +192,7 @@ func (cf *commonFlags) toOverrides(colorize bool, consoleOut io.Writer) (runtime
 }
 
 // parseInterleavedFlags allows flags before OR after positional arguments,
-// e.g. `jsframe render video.tsx -o out.mp4 --fps 60`.
+// e.g. `mos render video.tsx -o out.mp4 --fps 60`.
 func parseInterleavedFlags(fs *flag.FlagSet, args []string) ([]string, error) {
 	var flagArgs []string
 	var posArgs []string
@@ -276,7 +276,7 @@ func runRender(args []string) error {
 		return err
 	}
 	if len(pos) == 0 {
-		return fmt.Errorf("missing entry file\nUsage: jsframe render <entry.tsx> [-o output.mp4]")
+		return fmt.Errorf("missing entry file\nUsage: mos render <entry.tsx> [-o output.mp4]")
 	}
 	entry := pos[0]
 	if output == "" {
@@ -442,7 +442,7 @@ func runStill(args []string) error {
 		return err
 	}
 	if len(pos) == 0 {
-		return fmt.Errorf("missing entry file\nUsage: jsframe still <entry.tsx> [--frame 0] [-o frame.png]")
+		return fmt.Errorf("missing entry file\nUsage: mos still <entry.tsx> [--frame 0] [-o frame.png]")
 	}
 	entry := pos[0]
 	if output == "" {
@@ -545,7 +545,7 @@ func runFrames(args []string) error {
 		return err
 	}
 	if len(pos) == 0 {
-		return fmt.Errorf("missing entry file\nUsage: jsframe frames <entry.tsx> [-o frames/%%04d.png]")
+		return fmt.Errorf("missing entry file\nUsage: mos frames <entry.tsx> [-o frames/%%04d.png]")
 	}
 	entry := pos[0]
 
@@ -626,7 +626,7 @@ func runPreview(args []string) error {
 		return err
 	}
 	if len(pos) == 0 {
-		return fmt.Errorf("missing entry file\nUsage: jsframe preview <entry.tsx>")
+		return fmt.Errorf("missing entry file\nUsage: mos preview <entry.tsx>")
 	}
 	entry := pos[0]
 
@@ -652,7 +652,7 @@ func runInspect(args []string) error {
 		return err
 	}
 	if len(pos) == 0 {
-		return fmt.Errorf("missing entry file\nUsage: jsframe inspect <entry.tsx>")
+		return fmt.Errorf("missing entry file\nUsage: mos inspect <entry.tsx>")
 	}
 	entry := pos[0]
 

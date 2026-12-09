@@ -11,8 +11,8 @@ import (
 
 	"github.com/MoeForge/moejs"
 	"github.com/MoeForge/moejs/engine"
-	"github.com/egoist/jsframe/internal/assets"
-	"github.com/egoist/jsframe/internal/color"
+	"github.com/egoist/motionscript/internal/assets"
+	"github.com/egoist/motionscript/internal/color"
 	"github.com/egoist/mygo/plugins/render"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -97,8 +97,8 @@ func formatConsoleValue(r *engine.Realm, v engine.Value) string {
 	}
 }
 
-// buildJSFrameBinding constructs the "jsframe" module binding object for one Runtime.
-func buildJSFrameBinding(r *engine.Realm, baseDir string, cache *assets.Cache) *engine.Object {
+// buildMotionScriptBinding constructs the "motionscript" module binding object for one Runtime.
+func buildMotionScriptBinding(r *engine.Realm, baseDir string, cache *assets.Cache) *engine.Object {
 	st := &realmState{
 		vnodeTmpl: r.NewObjectTemplate(
 			r.ObjectPrototype,
@@ -252,7 +252,7 @@ func buildJSFrameBinding(r *engine.Realm, baseDir string, cache *assets.Cache) *
 				}
 				return makeVNode(r, k, props, children), nil
 			}
-			return engine.Undefined(), r.TypeError("unknown jsframe element <%s>", typ.AsString().GoString())
+			return engine.Undefined(), r.TypeError("unknown motionscript element <%s>", typ.AsString().GoString())
 		}
 
 		return engine.Undefined(), r.TypeError("invalid JSX element type")

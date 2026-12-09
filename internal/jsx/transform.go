@@ -27,7 +27,7 @@ func (e *SyntaxError) Error() string {
 // Transform converts JSX/TSX syntax into plain JS/TS calls to _jsx and _Fragment
 // while preserving line numbers 1:1 for accurate stack traces and diagnostics.
 // If the source contains any JSX elements or fragments, a hoisted ES module import
-// for "jsframe/jsx-runtime" is appended at the very end of the file (preserving all
+// for "motionscript/jsx-runtime" is appended at the very end of the file (preserving all
 // existing line and column numbers).
 func Transform(filename, src string) (string, error) {
 	t := &transformer{
@@ -40,7 +40,7 @@ func Transform(filename, src string) (string, error) {
 		return "", err
 	}
 	if t.usedJSX {
-		t.out.WriteString("\nimport { jsx as _jsx, Fragment as _Fragment } from \"jsframe/jsx-runtime\";")
+		t.out.WriteString("\nimport { jsx as _jsx, Fragment as _Fragment } from \"motionscript/jsx-runtime\";")
 	}
 	return t.out.String(), nil
 }

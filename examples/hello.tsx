@@ -21,7 +21,7 @@ import {
   radialGradient,
   spring,
   synthSound,
-} from "jsframe"
+} from "motionscript"
 
 // Synthesized chime sound — zero external audio files needed.
 const pluck = synthSound(0.55, (t) => {
@@ -55,7 +55,7 @@ export default defineVideo({
   scale: 2,
   background: "#0b1120",
   defaultProps: {
-    brand: "jsframe",
+    brand: "MotionScript",
     tagline: "Programmatic video in TypeScript — rendered natively on GPU",
   },
   render(frame, props) {

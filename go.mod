@@ -1,4 +1,4 @@
-module github.com/egoist/jsframe
+module github.com/egoist/motionscript
 
 go 1.27.3
 

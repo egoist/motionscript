@@ -10,21 +10,21 @@ import (
 
 	"github.com/MoeForge/moejs"
 	"github.com/MoeForge/moejs/engine"
-	"github.com/egoist/jsframe/internal/assets"
-	"github.com/egoist/jsframe/internal/jsx"
+	"github.com/egoist/motionscript/internal/assets"
+	"github.com/egoist/motionscript/internal/jsx"
 )
 
 // Virtual module JS shims compiled once per process.
 var (
-	virtualOnce    sync.Once
-	jsframeMod     *moejs.Module
-	jsxRuntimeMod  *moejs.Module
-	virtualInitErr error
+	virtualOnce     sync.Once
+	motionscriptMod *moejs.Module
+	jsxRuntimeMod   *moejs.Module
+	virtualInitErr  error
 )
 
-const jsframeShimSrc = `
+const motionscriptShimSrc = `
 const b = import.meta.binding;
-if (b === undefined) throw new Error('Cannot import "jsframe": runtime not initialized');
+if (b === undefined) throw new Error('Cannot import "motionscript": runtime not initialized');
 export default b;
 export const defineVideo = b.defineVideo;
 export const jsx = b.jsx;
@@ -84,7 +84,7 @@ export const readJSON = b.readJSON;
 
 const jsxRuntimeShimSrc = `
 const b = import.meta.binding;
-if (b === undefined) throw new Error('Cannot import "jsframe/jsx-runtime": runtime not initialized');
+if (b === undefined) throw new Error('Cannot import "motionscript/jsx-runtime": runtime not initialized');
 export const jsx = b.jsx;
 export const jsxs = b.jsx;
 export const jsxDEV = b.jsx;
@@ -93,11 +93,11 @@ export const Fragment = b.Fragment;
 
 func ensureVirtualModules() error {
 	virtualOnce.Do(func() {
-		jsframeMod, virtualInitErr = moejs.Compile("jsframe", jsframeShimSrc)
+		motionscriptMod, virtualInitErr = moejs.Compile("motionscript", motionscriptShimSrc)
 		if virtualInitErr != nil {
 			return
 		}
-		jsxRuntimeMod, virtualInitErr = moejs.Compile("jsframe/jsx-runtime", jsxRuntimeShimSrc)
+		jsxRuntimeMod, virtualInitErr = moejs.Compile("motionscript/jsx-runtime", jsxRuntimeShimSrc)
 	})
 	return virtualInitErr
 }
@@ -184,14 +184,14 @@ func (p *Program) AllWatchedFiles() []string {
 
 func (p *Program) resolve(referrer moejs.Referrer, specifier string) (*moejs.Module, error) {
 	switch specifier {
-	case "jsframe":
-		return jsframeMod, nil
-	case "jsframe/jsx-runtime", "jsframe/jsx-dev-runtime":
+	case "motionscript":
+		return motionscriptMod, nil
+	case "motionscript/jsx-runtime", "motionscript/jsx-dev-runtime":
 		return jsxRuntimeMod, nil
 	}
 
 	if !strings.HasPrefix(specifier, ".") && !strings.HasPrefix(specifier, "/") {
-		return nil, fmt.Errorf("unknown module %q (only built-in \"jsframe\" and relative file imports are supported)", specifier)
+		return nil, fmt.Errorf("unknown module %q (only built-in \"motionscript\" and relative file imports are supported)", specifier)
 	}
 
 	baseDir := p.BaseDir
@@ -289,8 +289,8 @@ func (p *Program) compileFile(absPath string) (*moejs.Module, error) {
 }
 
 func (p *Program) populateMeta(r *moejs.Realm, m *moejs.Module, meta *moejs.Object) error {
-	if m == jsframeMod || m == jsxRuntimeMod {
-		b := buildJSFrameBinding(r, p.BaseDir, p.Assets)
+	if m == motionscriptMod || m == jsxRuntimeMod {
+		b := buildMotionScriptBinding(r, p.BaseDir, p.Assets)
 		meta.DefineOwnDataFast(r, kBinding, engine.ObjectValue(b), 7)
 		return nil
 	}

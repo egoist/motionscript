@@ -1,6 +1,6 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# jsframe
+# MotionScript (`mos`)
 
 A single-binary, zero-dependency CLI for rendering programmatic videos from JavaScript, TypeScript, JSX, and TSX — powered by [moejs](https://github.com/MoeForge/moejs) and [MyGo](https://mygo.run)'s GPU-accelerated `plugins/render`.
 
@@ -11,49 +11,65 @@ No Node.js. No npm. No headless Chrome. No FFmpeg required.
 - **Zero external dependencies**: Pure Go (`CGO_ENABLED=0`) binary with built-in GPU rendering (Metal / Direct3D 11 / Vulkan + CPU fallback), native system video encoders (AVFoundation / Media Foundation / GStreamer), image decoders (PNG, JPEG, GIF, WebP, SVG), and audio decoders (WAV, MP3, OGG Vorbis, FLAC, AAC).
 - **First-class TypeScript & JSX/TSX**: Native TypeScript type stripping via `moejs` + line-preserving pure-Go JSX transpiler, multi-file ES module imports (including `.json`), and embedded `.d.ts` definitions for full IDE autocomplete.
 - **High performance**: Zero-`ToGo` direct `moejs/engine.Value` tree traversal with pre-interned property keys, shared decoded asset caching across workers, isolated per-worker JS runtimes, macOS Metal zero-copy `IOSurface` encoding, and held-frame deduplication.
-- **Native preview with hot reload**: `jsframe preview video.tsx` opens a native window with play/pause, timeline scrubbing, frame stepping, playback rate control, and automatic hot reload on file save.
+- **Native preview with hot reload**: `mos preview video.tsx` opens a native window with play/pause, timeline scrubbing, frame stepping, playback rate control, and automatic hot reload on file save.
 
 ## Install
 
-```bash
-go install github.com/egoist/jsframe/cmd/jsframe@latest
+### macOS & Linux
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/egoist/motionscript/main/install.sh | sh
 ```
 
-Or build from source:
+### Windows (PowerShell)
+
+```powershell
+irm https://raw.githubusercontent.com/egoist/motionscript/main/install.ps1 | iex
+```
+
+*(Pin a version with `MOS_VERSION=v0.1.0` or override install directory with `MOS_INSTALL_DIR`.)*
+
+### Go / From Source
 
 ```bash
-CGO_ENABLED=0 go build -o jsframe ./cmd/jsframe
+go install github.com/egoist/motionscript/cmd/mos@latest
+```
+
+Or build locally:
+
+```bash
+CGO_ENABLED=0 go build -o mos ./cmd/mos
 ```
 
 ## Quick Start
 
 ```bash
-# Scaffold starter video.tsx, tsconfig.json, and .jsframe/*.d.ts
-jsframe init my-video
+# Scaffold starter video.tsx, tsconfig.json, and .motionscript/*.d.ts
+mos init my-video
 cd my-video
 
 # Live interactive preview with hot reload
-jsframe preview video.tsx
+mos preview video.tsx
 
 # Render to MP4 on GPU
-jsframe render video.tsx -o out.mp4
+mos render video.tsx -o out.mp4
 
 # Capture a single frame as PNG
-jsframe still video.tsx --frame 45 -o thumb.png
+mos still video.tsx --frame 45 -o thumb.png
 ```
 
 ## CLI Commands
 
 | Command | Description |
 | --- | --- |
-| `jsframe render <entry> [-o out.mp4]` | Render video (`.mp4`, `.mov`, `.m4v`, `.webm`) |
-| `jsframe still <entry> [--frame 0] [-o frame.png]` | Render a single frame to PNG or JPEG |
-| `jsframe frames <entry> [-o frames/%04d.png]` | Render an image sequence |
-| `jsframe preview <entry>` | Native preview window with scrubbing & hot reload |
-| `jsframe inspect <entry> [--json]` | Inspect composition dimensions, fps, duration, and exports |
-| `jsframe init [dir]` | Scaffold starter project + IDE TypeScript types |
-| `jsframe types [dir]` | Write/refresh `.jsframe/*.d.ts` type definitions |
-| `jsframe fonts [filter]` | List installed system font families |
+| `mos render <entry> [-o out.mp4]` | Render video (`.mp4`, `.mov`, `.m4v`, `.webm`) |
+| `mos still <entry> [--frame 0] [-o frame.png]` | Render a single frame to PNG or JPEG |
+| `mos frames <entry> [-o frames/%04d.png]` | Render an image sequence |
+| `mos preview <entry>` | Native preview window with scrubbing & hot reload |
+| `mos inspect <entry> [--json]` | Inspect composition dimensions, fps, duration, and exports |
+| `mos init [dir]` | Scaffold starter project + IDE TypeScript types |
+| `mos types [dir]` | Write/refresh `.motionscript/*.d.ts` type definitions |
+| `mos fonts [filter]` | List installed system font families |
 
 ### Useful `render` Flags
 
@@ -71,7 +87,7 @@ jsframe still video.tsx --frame 45 -o thumb.png
 - `--watch` — re-render automatically on file changes
 - `--json` / `--quiet` — machine-readable NDJSON progress or silent mode
 
-## Authoring API (`import { ... } from "jsframe"`)
+## Authoring API (`import { ... } from "motionscript"`)
 
 - **Composition**: `defineVideo({ width, height, fps, duration, scale, background, transparent, dark, motionBlur, defaultProps, render(frame, props) })`
 - **Layout**: `Box`, `Column`, `Row`, `Stack` / `ZStack`, `Layer`, `Grid`, `Spacer`, `Divider`, `Fragment`

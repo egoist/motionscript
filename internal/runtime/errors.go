@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/MoeForge/moejs"
-	"github.com/egoist/jsframe/internal/jsx"
+	"github.com/egoist/motionscript/internal/jsx"
 )
 
 // FormatError formats syntax, module resolution, and runtime JS errors with
@@ -162,7 +162,7 @@ func topUserFrame(trace string) (file string, line, col int, ok bool) {
 		if open := strings.LastIndexByte(loc, '('); open >= 0 && strings.HasSuffix(loc, ")") {
 			loc = loc[open+1 : len(loc)-1]
 		}
-		if strings.HasPrefix(loc, "jsframe") || loc == "<native>" {
+		if strings.HasPrefix(loc, "motionscript") || loc == "<native>" {
 			continue
 		}
 		// Parse file:line:col from right side

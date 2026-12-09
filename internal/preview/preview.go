@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/egoist/jsframe/internal/assets"
-	"github.com/egoist/jsframe/internal/runtime"
+	"github.com/egoist/motionscript/internal/assets"
+	"github.com/egoist/motionscript/internal/runtime"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/render"
 	s "github.com/egoist/mygo/style"
@@ -75,10 +75,10 @@ func Run(opts Options) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	mygo.App.SetName("jsframe")
+	mygo.App.SetName("MotionScript")
 	mygo.App.WhenReady(func() {
 		mygo.NewWindow(mygo.WindowOptions{
-			Title:  fmt.Sprintf("jsframe — %s", filepath.Base(opts.EntryPath)),
+			Title:  fmt.Sprintf("MotionScript — %s", filepath.Base(opts.EntryPath)),
 			Width:  winW,
 			Height: winH,
 			Content: ui.View(func() {

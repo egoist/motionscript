@@ -2,7 +2,7 @@ package runtime
 
 import "github.com/MoeForge/moejs/engine"
 
-// nodeKind identifies built-in jsframe VNode types with an integer tag
+// nodeKind identifies built-in MotionScript VNode types with an integer tag
 // so per-frame tree traversal avoids string comparisons completely.
 type nodeKind int32
 
