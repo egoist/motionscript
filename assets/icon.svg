@@ -1,4 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#d97706"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="32" font-weight="600" fill="#ffffff">J</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect x="0.5" y="0.5" width="63" height="63" rx="14" fill="#111113" stroke="#FFFFFF" stroke-opacity="0.12"/>
+  <!-- Left code bracket < -->
+  <path d="M21 22L11.5 32L21 42" stroke="#FFFFFF" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Right code bracket > -->
+  <path d="M43 22L52.5 32L43 42" stroke="#FFFFFF" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Center play triangle -->
+  <path d="M27.5 23.6C27.5 22.2 29.1 21.4 30.3 22.1L40.4 28.5C41.5 29.2 41.5 30.8 40.4 31.5L30.3 37.9C29.1 38.6 27.5 37.8 27.5 36.4V23.6Z" transform="translate(-1 2)" fill="#F97316"/>
 </svg>

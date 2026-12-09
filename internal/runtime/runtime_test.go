@@ -2,8 +2,10 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"image"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -199,9 +201,20 @@ export default defineVideo({
 	outVideo := filepath.Join(dir, "out.mp4")
 	ctx, cancel := loaded.BindContext(context.Background())
 	defer cancel()
-	if err := render.Video(ctx, loaded.Composition, outVideo, render.Options{
+	err = render.Video(ctx, loaded.Composition, outVideo, render.Options{
 		Renderer: render.Auto,
-	}); err != nil {
+	})
+	if errors.Is(err, errors.ErrUnsupported) {
+		if _, lookErr := exec.LookPath("ffmpeg"); lookErr == nil {
+			err = render.Video(ctx, loaded.Composition, outVideo, render.Options{
+				Renderer: render.Auto,
+				Encoder:  render.FFmpeg,
+			})
+		} else {
+			t.Skipf("skipping video encode test (no system encoder or ffmpeg): %v", err)
+		}
+	}
+	if err != nil {
 		t.Fatalf("render.Video failed: %v", err)
 	}
 	if loaded.Err() != nil {

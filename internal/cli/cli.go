@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"sort"
@@ -263,7 +264,7 @@ func runRender(args []string) error {
 	fs.StringVar(&codecStr, "codec", "", "video codec: h264, hevc, prores, prores4444, vp9")
 	fs.StringVar(&bitrateStr, "bitrate", "", "video bitrate (e.g. 8M, 5000k)")
 	fs.StringVar(&audioBitStr, "audio-bitrate", "", "audio bitrate (e.g. 192k, 320k)")
-	fs.StringVar(&encoderStr, "encoder", "system", "encoder backend: system or ffmpeg")
+	fs.StringVar(&encoderStr, "encoder", "", "encoder backend: system (default) or ffmpeg")
 	fs.StringVar(&ffmpegPath, "ffmpeg", "", "path to ffmpeg binary (with --encoder ffmpeg)")
 	fs.IntVar(&fromFrame, "from", 0, "first frame index to render (inclusive)")
 	fs.IntVar(&toFrame, "to", 0, "last frame index to render (exclusive, 0 = end)")
@@ -354,7 +355,7 @@ func runRender(args []string) error {
 		defer cancel()
 
 		start := time.Now()
-		err = render.Video(rctx, loaded.Composition, output, render.Options{
+		renderOpts := render.Options{
 			From:              fromFrame,
 			To:                toFrame,
 			Renderer:          renderer,
@@ -366,7 +367,14 @@ func runRender(args []string) error {
 			FFmpeg:            ffmpegPath,
 			ConstantFrameRate: cfr,
 			Progress:          pr.Update,
-		})
+		}
+		err = render.Video(rctx, loaded.Composition, output, renderOpts)
+		if errors.Is(err, errors.ErrUnsupported) && encoderStr == "" && loaded.Err() == nil {
+			if _, lookErr := exec.LookPath("ffmpeg"); lookErr == nil {
+				renderOpts.Encoder = render.FFmpeg
+				err = render.Video(rctx, loaded.Composition, output, renderOpts)
+			}
+		}
 		if jsErr := loaded.Err(); jsErr != nil {
 			if isTTY && !cf.jsonMode {
 				fmt.Fprintln(os.Stderr)
