@@ -21,6 +21,7 @@ import (
 	"github.com/egoist/motionscript/internal/assets"
 	"github.com/egoist/motionscript/internal/preview"
 	"github.com/egoist/motionscript/internal/runtime"
+	"github.com/egoist/motionscript/internal/updater"
 	"github.com/egoist/mygo/plugins/render"
 	"github.com/egoist/mygo/ui"
 )
@@ -37,6 +38,17 @@ func Run(args []string) int {
 
 	cmd := args[0]
 	rest := args[1:]
+
+	// Hidden subprocess entrypoint for daily detached update check.
+	if cmd == updater.InternalCheckCmd {
+		_ = updater.RunBackgroundCheck(context.Background(), updater.Config{})
+		return 0
+	}
+
+	suppressNotice := cmd == "upgrade" || cmd == "update" || cmd == "help" || cmd == "-h" || cmd == "--help" || hasQuietOrJSONFlag(rest)
+	if !suppressNotice {
+		updater.MaybeSpawnDailyCheck()
+	}
 
 	var err error
 	switch cmd {
@@ -56,8 +68,15 @@ func Run(args []string) int {
 		err = runTypes(rest)
 	case "fonts":
 		err = runFonts(rest)
+	case "upgrade", "update":
+		err = runUpgrade(rest)
 	case "version", "-v", "--version":
 		fmt.Printf("mos %s\n", Version)
+		if !suppressNotice && IsTTY(os.Stderr) {
+			if notice := updater.PendingNotice(Version, true); notice != "" {
+				fmt.Fprintln(os.Stderr, notice)
+			}
+		}
 		return 0
 	case "help", "-h", "--help":
 		printUsage(os.Stdout)
@@ -80,7 +99,21 @@ func Run(args []string) int {
 		fmt.Fprintln(os.Stderr, err.Error())
 		return 1
 	}
+	if !suppressNotice && IsTTY(os.Stderr) {
+		if notice := updater.PendingNotice(Version, true); notice != "" {
+			fmt.Fprintln(os.Stderr, notice)
+		}
+	}
 	return 0
+}
+
+func hasQuietOrJSONFlag(args []string) bool {
+	for _, a := range args {
+		if a == "--json" || a == "-json" || a == "--quiet" || a == "-quiet" || a == "-q" {
+			return true
+		}
+	}
+	return false
 }
 
 func looksLikeFile(arg string) bool {
@@ -108,6 +141,7 @@ Commands:
   init    [dir]     Scaffold a starter video.tsx, tsconfig.json, and .d.ts types
   types   [dir]     Write/refresh .motionscript/*.d.ts TypeScript definitions
   fonts             List installed system font families
+  upgrade           Upgrade mos to the latest release (checks daily in background)
   version           Show mos version
 
 Examples:
@@ -723,6 +757,57 @@ func runFonts(args []string) error {
 	sort.Strings(names)
 	for _, n := range names {
 		fmt.Println(n)
+	}
+	return nil
+}
+
+func runUpgrade(args []string) error {
+	fs := flag.NewFlagSet("upgrade", flag.ContinueOnError)
+	var (
+		targetVer string
+		checkOnly bool
+		force     bool
+	)
+	fs.StringVar(&targetVer, "version", "", "install a specific version tag (e.g. v0.2.0)")
+	fs.BoolVar(&checkOnly, "check", false, "check for updates without installing")
+	fs.BoolVar(&force, "force", false, "reinstall even if already on the latest version")
+
+	if _, err := parseInterleavedFlags(fs, args); err != nil {
+		return err
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	res, err := updater.Upgrade(ctx, updater.UpgradeOptions{
+		CurrentVersion: Version,
+		TargetVersion:  targetVer,
+		Force:          force,
+		CheckOnly:      checkOnly,
+		Out:            os.Stderr,
+	})
+	if err != nil {
+		return err
+	}
+
+	if checkOnly {
+		if updater.IsNewer(res.TargetVersion, res.CurrentVersion) {
+			fmt.Printf("Update available: %s -> %s (run \"mos upgrade\")\n", res.CurrentVersion, res.TargetVersion)
+		} else {
+			fmt.Printf("mos %s is up to date (latest: %s)\n", res.CurrentVersion, res.TargetVersion)
+		}
+		return nil
+	}
+
+	if !res.Updated {
+		fmt.Printf("mos %s is already up to date\n", res.CurrentVersion)
+		return nil
+	}
+
+	if IsTTY(os.Stdout) {
+		fmt.Printf("\033[32m✓\033[0m Upgraded mos \033[2m%s\033[0m → \033[1m%s\033[0m (%s)\n", res.CurrentVersion, res.TargetVersion, res.ExePath)
+	} else {
+		fmt.Printf("Upgraded mos %s -> %s (%s)\n", res.CurrentVersion, res.TargetVersion, res.ExePath)
 	}
 	return nil
 }

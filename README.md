@@ -27,7 +27,7 @@ curl -fsSL https://raw.githubusercontent.com/egoist/motionscript/main/install.sh
 irm https://raw.githubusercontent.com/egoist/motionscript/main/install.ps1 | iex
 ```
 
-*(Pin a version with `MOS_VERSION=v0.1.0` or override install directory with `MOS_INSTALL_DIR`.)*
+*(Pin a version with `MOS_VERSION=v0.1.0` or override install directory with `MOS_INSTALL_DIR`. `mos` checks for new releases once a day in a detached background process; disable with `MOS_NO_UPDATE_CHECK=1`, or run `mos upgrade` anytime.)*
 
 ### Go / From Source
 
@@ -70,6 +70,7 @@ mos still video.tsx --frame 45 -o thumb.png
 | `mos init [dir]` | Scaffold starter project + IDE TypeScript types |
 | `mos types [dir]` | Write/refresh `.motionscript/*.d.ts` type definitions |
 | `mos fonts [filter]` | List installed system font families |
+| `mos upgrade [--check] [--version <tag>]` | Upgrade `mos` to the latest release (SHA-256 verified) |
 
 ### Useful `render` Flags
 
