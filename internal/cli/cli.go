@@ -45,7 +45,7 @@ func Run(args []string) int {
 		return 0
 	}
 
-	suppressNotice := cmd == "upgrade" || cmd == "update" || cmd == "help" || cmd == "-h" || cmd == "--help" || hasQuietOrJSONFlag(rest)
+	suppressNotice := cmd == "upgrade" || cmd == "update" || cmd == "skill" || cmd == "help" || cmd == "-h" || cmd == "--help" || hasQuietOrJSONFlag(rest)
 	if !suppressNotice {
 		updater.MaybeSpawnDailyCheck()
 	}
@@ -68,6 +68,8 @@ func Run(args []string) int {
 		err = runTypes(rest)
 	case "fonts":
 		err = runFonts(rest)
+	case "skill":
+		err = runSkill(rest)
 	case "upgrade", "update":
 		err = runUpgrade(rest)
 	case "version", "-v", "--version":
@@ -141,6 +143,7 @@ Commands:
   init    [dir]     Scaffold a starter video.tsx, tsconfig.json, and .d.ts types
   types   [dir]     Write/refresh .motionscript/*.d.ts TypeScript definitions
   fonts             List installed system font families
+  skill   [-o path] Print agent skill (SKILL.md) for coding agents
   upgrade           Upgrade mos to the latest release (checks daily in background)
   version           Show mos version
 

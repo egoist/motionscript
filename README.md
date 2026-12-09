@@ -58,6 +58,32 @@ mos render video.tsx -o out.mp4
 mos still video.tsx --frame 45 -o thumb.png
 ```
 
+## Use with Coding Agents
+
+`mos` ships with a built-in agent skill (`mos skill`) so coding agents (Claude Code, Codex, Cursor, Antigravity, etc.) can learn MotionScript's API and workflow in one command.
+
+Copy and paste this prompt into your coding agent to create a video:
+
+```text
+Create a programmatic video using MotionScript (`mos`).
+
+1. First run `mos skill` to learn MotionScript's API, components, animation helpers, and CLI workflow. If `mos` is not installed, install it first:
+   - macOS / Linux: `curl -fsSL https://raw.githubusercontent.com/egoist/motionscript/main/install.sh | sh`
+   - Windows (PowerShell): `irm https://raw.githubusercontent.com/egoist/motionscript/main/install.ps1 | iex`
+2. Create a polished `.tsx` video composition with strong typography, smooth spring animations, clean pacing, and subtle procedural sound effects (`synthSound`).
+3. Render key frames from each scene to temporary PNGs with `mos still <entry> --frame <n> -o preview-<n>.png`, inspect them visually to verify there is no text clipping, overlap, or layout issue, and delete the temporary PNGs afterward.
+4. Render the final video with `mos render <entry> -o out.mp4` and tell me the output path and how to preview it with `mos preview`.
+
+Video brief:
+<describe your video here — topic, aspect ratio (16:9 / 4:5 / 9:16), duration, vibe/colors, and key scenes>
+```
+
+You can also save the skill permanently into your project or global skills directory:
+
+```sh
+mos skill -o .claude/skills/motionscript/SKILL.md
+```
+
 ## CLI Commands
 
 | Command | Description |
@@ -70,6 +96,7 @@ mos still video.tsx --frame 45 -o thumb.png
 | `mos init [dir]` | Scaffold starter project + IDE TypeScript types |
 | `mos types [dir]` | Write/refresh `.motionscript/*.d.ts` type definitions |
 | `mos fonts [filter]` | List installed system font families |
+| `mos skill [-o path]` | Print (or write) the agent skill (`SKILL.md`) for coding agents |
 | `mos upgrade [--check] [--version <tag>]` | Upgrade `mos` to the latest release (SHA-256 verified) |
 
 ### Useful `render` Flags
