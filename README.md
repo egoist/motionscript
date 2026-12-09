@@ -70,9 +70,9 @@ Create a programmatic video using MotionScript (`mos`).
 1. First run `mos skill` to learn MotionScript's API, components, animation helpers, and CLI workflow. If `mos` is not installed, install it first:
    - macOS / Linux: `curl -fsSL https://raw.githubusercontent.com/egoist/motionscript/main/install.sh | sh`
    - Windows (PowerShell): `irm https://raw.githubusercontent.com/egoist/motionscript/main/install.ps1 | iex`
-2. Create a polished `.tsx` video composition with strong typography, smooth spring animations, clean pacing, and subtle procedural sound effects (`synthSound`).
-3. Render key frames from each scene to temporary PNGs with `mos still <entry> --frame <n> -o preview-<n>.png`, inspect them visually to verify there is no text clipping, overlap, or layout issue, and delete the temporary PNGs afterward.
-4. Render the final video with `mos render <entry> -o out.mp4` and tell me the output path and how to preview it with `mos preview`.
+2. Run `mos init` (or `mos init <dir>` for a new folder) to scaffold the project (`video.tsx`, `tsconfig.json`, and TypeScript definitions), then implement the video in `video.tsx` with strong typography, smooth spring animations, clean pacing, and subtle procedural sound effects (`synthSound`).
+3. Render key frames from each scene to temporary PNGs with `mos still video.tsx --frame <n> -o preview-<n>.png`, inspect them visually to verify there is no text clipping, overlap, or layout issue, and delete the temporary PNGs afterward.
+4. Render the final video with `mos render video.tsx -o out.mp4` and tell me the output path and how to preview it with `mos preview video.tsx`.
 
 Video brief:
 <describe your video here — topic, aspect ratio (16:9 / 4:5 / 9:16), duration, vibe/colors, and key scenes>
