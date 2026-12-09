@@ -1,10 +1,12 @@
 package runtime
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"math"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/MoeForge/moejs/engine"
@@ -19,17 +21,45 @@ import (
 	"github.com/egoist/mygo/ui/syntax"
 )
 
+type shapeEntry struct {
+	key  engine.PropertyKey
+	slot uint32
+}
+
+type borderParsed struct {
+	w  float32
+	bs s.LineStyle
+	c  s.Color
+	ok bool
+}
+
+type codeLineTokens struct {
+	text   string
+	tokens []syntax.Token
+}
+
+var (
+	shorthandMu  sync.RWMutex
+	borderCache  = make(map[string]borderParsed, 64)
+	shadowCache  = make(map[string]s.BoxShadow, 64)
+	linGradCache = make(map[string]ui.LinearGradient, 64)
+	codeTokCache = make(map[[32]byte][]codeLineTokens, 32)
+)
+
 // frameBridge walks a JS VNode tree returned by render(frame) and builds
 // native mygo/ui elements directly with zero ToGo/JSON allocations.
 type frameBridge struct {
-	r       *engine.Realm
-	baseDir string
-	cache   *assets.Cache
-	pixelW  int
-	pixelH  int
-	scale   float32
-	onError func(error)
-	hadErr  bool
+	r          *engine.Realm
+	st         *realmState
+	baseDir    string
+	cache      *assets.Cache
+	pixelW     int
+	pixelH     int
+	scale      float32
+	onError    func(error)
+	hadErr     bool
+	shapeCache map[*engine.Shape][]shapeEntry
+	attrsBuf   []s.Attr
 }
 
 func (b *frameBridge) fail(err error) {
@@ -284,8 +314,9 @@ func (b *frameBridge) mountSequence(props *engine.Object, children engine.Value,
 	b.applyElementProps(layer, props)
 	layer.Children(func() {
 		if engine.IsCallable(children) {
-			seqFrameObj := buildFrameObject(b.r, g, b.pixelW, b.pixelH, b.scale)
-			res, err := b.r.CallObject(children.AsObject(), engine.Undefined(), []engine.Value{seqFrameObj})
+			seqFrameObj := buildFrameObject(b.st, b.r, g, b.pixelW, b.pixelH, b.scale)
+			arg := [1]engine.Value{seqFrameObj}
+			res, err := b.r.CallObject(children.AsObject(), engine.Undefined(), arg[:])
 			if err != nil {
 				b.fail(err)
 				return
@@ -566,9 +597,8 @@ func (b *frameBridge) mountCode(props *engine.Object, children engine.Value) {
 	}
 	codeText = strings.TrimRight(codeText, "\n")
 
-	lang := syntax.LanguageNamed(langName)
-	lines := strings.Split(codeText, "\n")
-	lineNumW := float32(len(strconv.Itoa(len(lines)))*10 + 16)
+	tokLines := tokenizeCodeCached(langName, codeText)
+	lineNumW := float32(len(strconv.Itoa(len(tokLines)))*10 + 16)
 
 	el := ui.Column().Style(
 		s.Padding(20, 24),
@@ -581,9 +611,8 @@ func (b *frameBridge) mountCode(props *engine.Object, children engine.Value) {
 	b.applyElementProps(el, props)
 
 	el.Children(func() {
-		var state uint64
-		var tokens []syntax.Token
-		for idx, line := range lines {
+		for idx, tl := range tokLines {
+			line := tl.text
 			lineNo := idx + 1
 			isHL := highlighted[lineNo]
 			row := ui.Row().Style(
@@ -605,7 +634,7 @@ func (b *frameBridge) mountCode(props *engine.Object, children engine.Value) {
 						s.FontFeatures("tnum"),
 					)
 				}
-				if lang == nil || lang.Tokenizer == nil || line == "" {
+				if len(tl.tokens) == 0 || line == "" {
 					txt := line
 					if txt == "" {
 						txt = " "
@@ -618,11 +647,9 @@ func (b *frameBridge) mountCode(props *engine.Object, children engine.Value) {
 					).PreserveSpaces()
 					return
 				}
-				tokens = tokens[:0]
-				tokens, state = lang.Tokenizer.Tokenize(line, state, tokens)
-				spans := make([]ui.Span, 0, len(tokens))
+				spans := make([]ui.Span, 0, len(tl.tokens)+1)
 				pos := 0
-				for _, tok := range tokens {
+				for _, tok := range tl.tokens {
 					end := min(tok.End, len(line))
 					if end <= pos {
 						continue
@@ -649,6 +676,37 @@ func (b *frameBridge) mountCode(props *engine.Object, children engine.Value) {
 			})
 		}
 	})
+}
+
+func tokenizeCodeCached(langName, codeText string) []codeLineTokens {
+	sum := sha256.Sum256([]byte(langName + "\x00" + codeText))
+	shorthandMu.RLock()
+	if cached, ok := codeTokCache[sum]; ok {
+		shorthandMu.RUnlock()
+		return cached
+	}
+	shorthandMu.RUnlock()
+
+	lang := syntax.LanguageNamed(langName)
+	lines := strings.Split(codeText, "\n")
+	out := make([]codeLineTokens, len(lines))
+	var state uint64
+	for i, line := range lines {
+		out[i].text = line
+		if lang != nil && lang.Tokenizer != nil && line != "" {
+			var toks []syntax.Token
+			toks, state = lang.Tokenizer.Tokenize(line, state, nil)
+			out[i].tokens = toks
+		}
+	}
+
+	shorthandMu.Lock()
+	if len(codeTokCache) > 256 {
+		clear(codeTokCache)
+	}
+	codeTokCache[sum] = out
+	shorthandMu.Unlock()
+	return out
 }
 
 func syntaxTokenColor(k syntax.TokenKind) s.Color {
@@ -790,12 +848,12 @@ func (b *frameBridge) propOrChildString(props *engine.Object, key engine.Propert
 }
 
 // applyElementProps applies style & visual attributes from props (and nested `style` prop)
-// by iterating only the own keys present on the object for maximum speed.
+// reusing b.attrsBuf to avoid per-element slice allocations.
 func (b *frameBridge) applyElementProps(el ui.Element, props *engine.Object) {
 	if props == nil {
 		return
 	}
-	var attrs []s.Attr
+	base := len(b.attrsBuf)
 	// Apply nested `style` object (or array of style objects) first, so top-level props override.
 	if sv, ok := props.GetOwnDataValue(kStyle); ok && !sv.IsNullish() {
 		if engine.IsArray(sv) {
@@ -803,40 +861,71 @@ func (b *frameBridge) applyElementProps(el ui.Element, props *engine.Object) {
 			n := arr.ArrayLength()
 			for i := uint32(0); i < n; i++ {
 				if item, err := arr.GetIndex(b.r, i); err == nil && item.IsObject() {
-					b.collectStyleAttrs(el, item.AsObject(), &attrs)
+					b.collectStyleAttrs(el, item.AsObject(), &b.attrsBuf)
 				}
 			}
 		} else if sv.IsObject() {
-			b.collectStyleAttrs(el, sv.AsObject(), &attrs)
+			b.collectStyleAttrs(el, sv.AsObject(), &b.attrsBuf)
 		}
 	}
-	b.collectStyleAttrs(el, props, &attrs)
-	if len(attrs) > 0 {
-		el.Style(attrs...)
+	b.collectStyleAttrs(el, props, &b.attrsBuf)
+	if len(b.attrsBuf) > base {
+		el.Style(b.attrsBuf[base:]...)
+		b.attrsBuf = b.attrsBuf[:base]
 	}
 }
 
-func (b *frameBridge) collectStyleAttrs(el ui.Element, obj *engine.Object, attrs *[]s.Attr) {
+func isNonStyleKey(k engine.PropertyKey) bool {
+	switch k {
+	case kChildren, kStyle, kKey, kSrc, kFit, kObjectPosition, kGrayscale,
+		kD, kFill, kStroke, kStrokeWidth, kStrokeCap, kStrokeJoin, kDash, kDashOffset, kTrim, kFillRule,
+		kDraw, kCode, kLanguage, kLang, kHighlightLines, kLineNumbers, kContent, kSource, kUniforms,
+		kFrom, kDuration, kFrames, kVolume, kStart, kLoop, kValue, kChecked, kLabel, kMin, kMax:
+		return true
+	}
+	return false
+}
+
+func (b *frameBridge) shapeEntriesFor(obj *engine.Object) ([]shapeEntry, bool) {
+	if obj.IsDictionaryMode() {
+		return nil, false
+	}
+	sh := obj.Shape()
+	if sh == nil {
+		return nil, false
+	}
+	if b.shapeCache == nil {
+		b.shapeCache = make(map[*engine.Shape][]shapeEntry, 64)
+	}
+	if entries, ok := b.shapeCache[sh]; ok {
+		return entries, true
+	}
 	keys := obj.OwnEnumerableStringKeys()
+	entries := make([]shapeEntry, 0, len(keys))
+	for _, k := range keys {
+		if isNonStyleKey(k) {
+			continue
+		}
+		if _, isData := obj.GetOwnDataValue(k); isData {
+			if slot, _, ok := sh.Lookup(k); ok {
+				entries = append(entries, shapeEntry{key: k, slot: slot})
+			}
+		}
+	}
+	b.shapeCache[sh] = entries
+	return entries, true
+}
+
+func (b *frameBridge) collectStyleAttrs(el ui.Element, obj *engine.Object, attrs *[]s.Attr) {
 	var originX, originY float32
 	hasOrigin := false
 	var backdropRadius float32
 	var backdropMask *ui.LinearGradient
 	hasBackdropBlur := false
 
-	for _, k := range keys {
-		// Fast skip non-style keys
-		switch k {
-		case kChildren, kStyle, kKey, kSrc, kFit, kObjectPosition, kGrayscale,
-			kD, kFill, kStroke, kStrokeWidth, kStrokeCap, kStrokeJoin, kDash, kDashOffset, kTrim, kFillRule,
-			kDraw, kCode, kLanguage, kLang, kHighlightLines, kLineNumbers, kContent, kSource, kUniforms,
-			kFrom, kDuration, kFrames, kVolume, kStart, kLoop, kValue, kChecked, kLabel, kMin, kMax:
-			continue
-		}
-
-		v, ok := obj.GetOwnDataValue(k)
-		if !ok || v.IsNullish() {
-			continue
+	applyKV := func(k engine.PropertyKey, v engine.Value) {
+		if v.IsNullish() {
+			return
 		}
 
 		switch k {
@@ -1129,20 +1218,17 @@ func (b *frameBridge) collectStyleAttrs(el ui.Element, obj *engine.Object, attrs
 			if v.IsNumber() {
 				*attrs = append(*attrs, s.Radius(float32(v.AsNumber())))
 			} else if engine.IsArray(v) {
-				if fs, err := extractFloatSlice(b.r, v); err == nil && len(fs) > 0 {
-					vals := make([]float32, len(fs))
-					for i, x := range fs {
-						vals[i] = float32(x)
-					}
-					switch len(vals) {
+				var buf [4]float64
+				if fs, err := extractFloatSliceInto(b.r, v, buf[:0]); err == nil && len(fs) > 0 {
+					switch len(fs) {
 					case 1:
-						*attrs = append(*attrs, s.Radius(vals[0]))
+						*attrs = append(*attrs, s.Radius(float32(fs[0])))
 					case 2:
-						*attrs = append(*attrs, s.Radius(vals[0], vals[1]))
+						*attrs = append(*attrs, s.Radius(float32(fs[0]), float32(fs[1])))
 					case 3:
-						*attrs = append(*attrs, s.Radius(vals[0], vals[1], vals[2]))
+						*attrs = append(*attrs, s.Radius(float32(fs[0]), float32(fs[1]), float32(fs[2])))
 					default:
-						*attrs = append(*attrs, s.Radius(vals[0], vals[1], vals[2], vals[3]))
+						*attrs = append(*attrs, s.Radius(float32(fs[0]), float32(fs[1]), float32(fs[2]), float32(fs[3])))
 					}
 				}
 			}
@@ -1408,6 +1494,21 @@ func (b *frameBridge) collectStyleAttrs(el ui.Element, obj *engine.Object, attrs
 		}
 	}
 
+	if entries, ok := b.shapeEntriesFor(obj); ok {
+		for _, e := range entries {
+			applyKV(e.key, obj.Slot(e.slot))
+		}
+	} else {
+		for _, k := range obj.OwnEnumerableStringKeys() {
+			if isNonStyleKey(k) {
+				continue
+			}
+			if v, ok := obj.GetOwnDataValue(k); ok {
+				applyKV(k, v)
+			}
+		}
+	}
+
 	if hasOrigin {
 		*attrs = append(*attrs, s.Origin(originX, originY))
 	}
@@ -1422,7 +1523,8 @@ func (b *frameBridge) parseEdges(v engine.Value) (s.Edges, bool) {
 		return s.Pad(f), true
 	}
 	if engine.IsArray(v) {
-		fs, err := extractFloatSlice(b.r, v)
+		var buf [4]float64
+		fs, err := extractFloatSliceInto(b.r, v, buf[:0])
 		if err != nil || len(fs) == 0 {
 			return s.Edges{}, false
 		}
@@ -1683,6 +1785,13 @@ func parseImageFit(v engine.Value) ui.Fit {
 }
 
 func parseBorderShorthand(raw string) (float32, s.LineStyle, s.Color, bool) {
+	shorthandMu.RLock()
+	if cached, ok := borderCache[raw]; ok {
+		shorthandMu.RUnlock()
+		return cached.w, cached.bs, cached.c, cached.ok
+	}
+	shorthandMu.RUnlock()
+
 	fields := strings.Fields(raw)
 	if len(fields) < 2 {
 		return 0, s.Solid, s.Color{}, false
@@ -1707,17 +1816,31 @@ func parseBorderShorthand(raw string) (float32, s.LineStyle, s.Color, bool) {
 	if err != nil {
 		return 0, s.Solid, s.Color{}, false
 	}
-	return float32(w), bs, c, true
+	res := borderParsed{w: float32(w), bs: bs, c: c, ok: true}
+	shorthandMu.Lock()
+	if len(borderCache) > 512 {
+		clear(borderCache)
+	}
+	borderCache[raw] = res
+	shorthandMu.Unlock()
+	return res.w, res.bs, res.c, true
 }
 
 func parseBoxShadowString(raw string) (s.BoxShadow, bool) {
+	shorthandMu.RLock()
+	if cached, ok := shadowCache[raw]; ok {
+		shorthandMu.RUnlock()
+		return cached, true
+	}
+	shorthandMu.RUnlock()
+
+	orig := raw
 	raw = strings.TrimSpace(raw)
 	inset := false
 	if strings.HasPrefix(strings.ToLower(raw), "inset ") {
 		inset = true
 		raw = strings.TrimSpace(raw[6:])
 	}
-	// Find where color begins (first token that doesn't start with digit/-/+).
 	parts := splitTopLevelSpaces(raw)
 	var nums []float32
 	var colorParts []string
@@ -1751,10 +1874,24 @@ func parseBoxShadowString(raw string) (s.BoxShadow, bool) {
 			sh.Color = c
 		}
 	}
+	shorthandMu.Lock()
+	if len(shadowCache) > 512 {
+		clear(shadowCache)
+	}
+	shadowCache[orig] = sh
+	shorthandMu.Unlock()
 	return sh, true
 }
 
 func parseCSSLinearGradient(raw string) (ui.LinearGradient, bool) {
+	shorthandMu.RLock()
+	if cached, ok := linGradCache[raw]; ok {
+		shorthandMu.RUnlock()
+		return cached, true
+	}
+	shorthandMu.RUnlock()
+
+	orig := raw
 	trimmed := strings.TrimSpace(raw)
 	lower := strings.ToLower(trimmed)
 	if !strings.HasPrefix(lower, "linear-gradient(") || !strings.HasSuffix(trimmed, ")") {
@@ -1822,6 +1959,12 @@ func parseCSSLinearGradient(raw string) (ui.LinearGradient, bool) {
 		stops = append(stops, ui.GradientStop{Color: c, At: at})
 	}
 	g.Stops = stops
+	shorthandMu.Lock()
+	if len(linGradCache) > 256 {
+		clear(linGradCache)
+	}
+	linGradCache[orig] = g
+	shorthandMu.Unlock()
 	return g, true
 }
 

@@ -20,13 +20,15 @@ import (
 
 const propWEC = 7 // Writable | Enumerable | Configurable
 
-// realmState holds per-moejs.Runtime object templates and cached constructors
-// so per-frame VNode and Frame allocations stay monomorphic (1 allocation each).
+// realmState holds per-moejs.Runtime object templates and shared prototypes
+// so per-frame VNode and Frame allocations stay monomorphic (1 allocation each,
+// zero per-frame method/closure allocations).
 type realmState struct {
-	vnodeTmpl *engine.ObjectTemplate
-	frameTmpl *engine.ObjectTemplate
-	baseDir   string
-	assets    *assets.Cache
+	vnodeTmpl  *engine.ObjectTemplate
+	frameProto *engine.Object
+	frameTmpl  *engine.ObjectTemplate
+	baseDir    string
+	assets     *assets.Cache
 }
 
 type easingHandle struct {
@@ -38,12 +40,195 @@ type gradientHandle struct {
 }
 
 type frameHandle struct {
+	st     *realmState
 	f      render.Frame
 	width  float64
 	height float64
 	scale  float64
 	pixelW int
 	pixelH int
+}
+
+var framePropKeys = []engine.PropertyKey{
+	kIndex,
+	kExact,
+	kTime,
+	kSeconds,
+	kProgress,
+	kCount,
+	kFPS,
+	kWidth,
+	kHeight,
+	kPixelWidth,
+	kPixelHeight,
+	kScale,
+	kShows,
+}
+
+func newRealmState(r *engine.Realm, baseDir string, cache *assets.Cache) *realmState {
+	st := &realmState{
+		vnodeTmpl: r.NewObjectTemplate(
+			r.ObjectPrototype,
+			[]engine.PropertyKey{kKind, kProps, kChildren},
+			propWEC,
+		),
+		baseDir: baseDir,
+		assets:  cache,
+	}
+
+	// Build shared Frame.prototype ONCE per runtime so creating a Frame object
+	// allocates zero method objects and zero closures.
+	proto := r.NewObject()
+	proto.DefineOwnDataFast(r, engine.InternKey("interpolate"), engine.ObjectValue(
+		r.NewNativeFunction(r.InternGoString("interpolate"), 2, frameMethodInterpolate),
+	), propWEC)
+	proto.DefineOwnDataFast(r, engine.InternKey("interpolateColor"), engine.ObjectValue(
+		r.NewNativeFunction(r.InternGoString("interpolateColor"), 2, frameMethodInterpolateColor),
+	), propWEC)
+	proto.DefineOwnDataFast(r, engine.InternKey("spring"), engine.ObjectValue(
+		r.NewNativeFunction(r.InternGoString("spring"), 0, frameMethodSpring),
+	), propWEC)
+	proto.DefineOwnDataFast(r, engine.InternKey("springIn"), engine.ObjectValue(
+		r.NewNativeFunction(r.InternGoString("springIn"), 1, frameMethodSpringIn),
+	), propWEC)
+	proto.DefineOwnDataFast(r, engine.InternKey("shift"), engine.ObjectValue(
+		r.NewNativeFunction(r.InternGoString("shift"), 1, frameMethodShift),
+	), propWEC)
+	proto.DefineOwnDataFast(r, engine.InternKey("loop"), engine.ObjectValue(
+		r.NewNativeFunction(r.InternGoString("loop"), 1, frameMethodLoop),
+	), propWEC)
+	proto.DefineOwnDataFast(r, engine.InternKey("frames"), engine.ObjectValue(
+		r.NewNativeFunction(r.InternGoString("frames"), 1, frameMethodFrames),
+	), propWEC)
+
+	st.frameProto = proto
+	st.frameTmpl = r.NewObjectTemplate(proto, framePropKeys, propWEC)
+	return st
+}
+
+// Package-level Frame.prototype method implementations (zero closure allocations).
+func frameMethodInterpolate(r *engine.Realm, this engine.Value, args []engine.Value) (engine.Value, error) {
+	fh, ok := thisFrameHandle(this)
+	if !ok {
+		return engine.Undefined(), r.TypeError("incompatible Frame receiver")
+	}
+	var inBuf, outBuf [8]float64
+	inRange, err := extractFloatSliceInto(r, argAt(args, 0), inBuf[:0])
+	if err != nil {
+		return engine.Undefined(), r.TypeError("frame.interpolate: inputRange must be an array of numbers")
+	}
+	outRange, err := extractFloatSliceInto(r, argAt(args, 1), outBuf[:0])
+	if err != nil {
+		return engine.Undefined(), r.TypeError("frame.interpolate: outputRange must be an array of numbers")
+	}
+	if len(inRange) < 2 || len(inRange) != len(outRange) {
+		return engine.Undefined(), r.RangeError("frame.interpolate: ranges must have equal length >= 2")
+	}
+	opt, err := parseInterpolationOpts(r, argAt(args, 2))
+	if err != nil {
+		return engine.Undefined(), err
+	}
+	return engine.NumberValue(fh.f.Interpolate(inRange, outRange, opt)), nil
+}
+
+func frameMethodInterpolateColor(r *engine.Realm, this engine.Value, args []engine.Value) (engine.Value, error) {
+	fh, ok := thisFrameHandle(this)
+	if !ok {
+		return engine.Undefined(), r.TypeError("incompatible Frame receiver")
+	}
+	var inBuf [8]float64
+	inRange, err := extractFloatSliceInto(r, argAt(args, 0), inBuf[:0])
+	if err != nil {
+		return engine.Undefined(), r.TypeError("frame.interpolateColor: inputRange must be an array of numbers")
+	}
+	colors, err := extractColorSlice(r, argAt(args, 1))
+	if err != nil {
+		return engine.Undefined(), r.TypeError("frame.interpolateColor: %s", err.Error())
+	}
+	if len(inRange) < 2 || len(inRange) != len(colors) {
+		return engine.Undefined(), r.RangeError("frame.interpolateColor: ranges must have equal length >= 2")
+	}
+	opt, err := parseInterpolationOpts(r, argAt(args, 2))
+	if err != nil {
+		return engine.Undefined(), err
+	}
+	c := render.InterpolateColor(fh.f.Exact(), inRange, colors, opt)
+	return engine.StringValue(r.InternGoString(color.FormatHex(c))), nil
+}
+
+func frameMethodSpring(r *engine.Realm, this engine.Value, args []engine.Value) (engine.Value, error) {
+	fh, ok := thisFrameHandle(this)
+	if !ok {
+		return engine.Undefined(), r.TypeError("incompatible Frame receiver")
+	}
+	sp, delayFrames, fps := parseSpringOptions(r, argAt(args, 0), this)
+	tSec := fh.f.Seconds() - delayFrames/fps
+	if tSec <= 0 {
+		return engine.NumberValue(0), nil
+	}
+	return engine.NumberValue(sp.Progress(time.Duration(tSec * float64(time.Second)))), nil
+}
+
+func frameMethodSpringIn(r *engine.Realm, this engine.Value, args []engine.Value) (engine.Value, error) {
+	fh, ok := thisFrameHandle(this)
+	if !ok {
+		return engine.Undefined(), r.TypeError("incompatible Frame receiver")
+	}
+	nFrames, err := argFloat(r, args, 0, 30)
+	if err != nil {
+		return engine.Undefined(), err
+	}
+	sp, delayFrames, fps := parseSpringOptions(r, argAt(args, 1), this)
+	if delayFrames != 0 {
+		tSec := fh.f.Seconds() - delayFrames/fps
+		if tSec <= 0 || nFrames <= 0 {
+			return engine.NumberValue(0), nil
+		}
+		settle := sp.SettleTime()
+		target := time.Duration(nFrames / fps * float64(time.Second))
+		if settle <= 0 || target <= 0 {
+			return engine.NumberValue(1), nil
+		}
+		return engine.NumberValue(sp.Progress(time.Duration(tSec * float64(time.Second) * float64(settle) / float64(target)))), nil
+	}
+	return engine.NumberValue(fh.f.SpringIn(sp, int(math.Round(nFrames)))), nil
+}
+
+func frameMethodShift(r *engine.Realm, this engine.Value, args []engine.Value) (engine.Value, error) {
+	fh, ok := thisFrameHandle(this)
+	if !ok {
+		return engine.Undefined(), r.TypeError("incompatible Frame receiver")
+	}
+	from, _ := argFloat(r, args, 0, 0)
+	count := 0
+	if len(args) >= 2 && args[1].IsNumber() {
+		count = int(math.Round(args[1].AsNumber()))
+	}
+	shifted := fh.f.Shift(int(math.Round(from)), count)
+	return buildFrameObject(fh.st, r, shifted, fh.pixelW, fh.pixelH, float32(fh.scale)), nil
+}
+
+func frameMethodLoop(r *engine.Realm, this engine.Value, args []engine.Value) (engine.Value, error) {
+	fh, ok := thisFrameHandle(this)
+	if !ok {
+		return engine.Undefined(), r.TypeError("incompatible Frame receiver")
+	}
+	n, _ := argFloat(r, args, 0, 0)
+	cnt := int(math.Round(n))
+	if cnt <= 0 {
+		return engine.Undefined(), r.RangeError("frame.loop: count must be > 0")
+	}
+	looped := fh.f.Loop(cnt)
+	return buildFrameObject(fh.st, r, looped, fh.pixelW, fh.pixelH, float32(fh.scale)), nil
+}
+
+func frameMethodFrames(r *engine.Realm, this engine.Value, args []engine.Value) (engine.Value, error) {
+	fh, ok := thisFrameHandle(this)
+	if !ok {
+		return engine.Undefined(), r.TypeError("incompatible Frame receiver")
+	}
+	secs, _ := argFloat(r, args, 0, 0)
+	return engine.IntValue(fh.f.Frames(time.Duration(secs * float64(time.Second)))), nil
 }
 
 // installConsole installs console.log/info/warn/error on globalThis.
@@ -99,18 +284,11 @@ func formatConsoleValue(r *engine.Realm, v engine.Value) string {
 
 // buildMotionScriptBinding constructs the "motionscript" module binding object for one Runtime.
 func buildMotionScriptBinding(r *engine.Realm, baseDir string, cache *assets.Cache) *engine.Object {
-	st := &realmState{
-		vnodeTmpl: r.NewObjectTemplate(
-			r.ObjectPrototype,
-			[]engine.PropertyKey{kKind, kProps, kChildren},
-			propWEC,
-		),
-		baseDir: baseDir,
-		assets:  cache,
-	}
+	st := newRealmState(r, baseDir, cache)
 
 	b := r.NewObject()
 	b.KeepShape()
+	b.SetInternal(st)
 
 	setFn := func(name string, length int, fn engine.NativeFunc) {
 		f := r.NewNativeFunction(r.InternGoString(name), length, fn)
@@ -125,7 +303,7 @@ func buildMotionScriptBinding(r *engine.Realm, baseDir string, cache *assets.Cac
 		return args[0], nil
 	})
 
-	// Helper to create a VNode quickly using the monomorphic template.
+	// Helper to create a VNode quickly using the monomorphic template (stack array avoids slice heap alloc).
 	makeVNode := func(r *engine.Realm, kind nodeKind, props, children engine.Value) engine.Value {
 		if props.IsNullish() {
 			props = engine.Null()
@@ -133,11 +311,12 @@ func buildMotionScriptBinding(r *engine.Realm, baseDir string, cache *assets.Cac
 		if children.IsNullish() {
 			children = engine.Undefined()
 		}
-		obj := r.NewObjectFrom(st.vnodeTmpl, []engine.Value{
+		vals := [3]engine.Value{
 			engine.IntValue(int(kind)),
 			props,
 			children,
-		})
+		}
+		obj := r.NewObjectFrom(st.vnodeTmpl, vals[:])
 		return engine.ObjectValue(obj)
 	}
 
@@ -149,7 +328,6 @@ func buildMotionScriptBinding(r *engine.Realm, baseDir string, cache *assets.Cac
 				return makeVNode(r, k, engine.Null(), engine.Undefined()), nil
 			}
 			first := args[0]
-			// Allow Text("Hello") or Column(child1, child2) shorthand when first arg is not a plain props object.
 			if !isPlainPropsObject(first) {
 				if len(args) == 1 {
 					return makeVNode(r, k, engine.Null(), first), nil
@@ -157,7 +335,6 @@ func buildMotionScriptBinding(r *engine.Realm, baseDir string, cache *assets.Cac
 				arr := r.NewArray(args...)
 				return makeVNode(r, k, engine.Null(), engine.ObjectValue(arr)), nil
 			}
-			// First arg is props object
 			propsObj := first.AsObject()
 			children := engine.Undefined()
 			if len(args) == 1 {
@@ -216,7 +393,6 @@ func buildMotionScriptBinding(r *engine.Realm, baseDir string, cache *assets.Cac
 			props = args[1]
 		}
 
-		// Built-in component function (fast integer tag check via FunctionData!)
 		if typ.IsObject() {
 			obj := typ.AsObject()
 			if fd := obj.FunctionData(); fd != nil {
@@ -230,17 +406,16 @@ func buildMotionScriptBinding(r *engine.Realm, baseDir string, cache *assets.Cac
 					return makeVNode(r, k, props, children), nil
 				}
 			}
-			// User-defined function component
 			if obj.IsCallable() {
 				arg := props
 				if arg.IsNullish() {
 					arg = engine.ObjectValue(r.NewObject())
 				}
-				return r.CallObject(obj, engine.Undefined(), []engine.Value{arg})
+				callArgs := [1]engine.Value{arg}
+				return r.CallObject(obj, engine.Undefined(), callArgs[:])
 			}
 		}
 
-		// Lowercase string tag alias (e.g. "box", "div", "text")
 		if typ.IsString() {
 			tag := strings.ToLower(typ.AsString().GoString())
 			if k, ok := nodeKindByTag[tag]; ok {
@@ -311,17 +486,18 @@ func buildMotionScriptBinding(r *engine.Realm, baseDir string, cache *assets.Cac
 	easeObj := buildEaseObject(r)
 	b.DefineOwnDataFast(r, engine.InternKey("ease"), engine.ObjectValue(easeObj), propWEC)
 
-	// interpolate(value, inputRange, outputRange, opts?)
+	// interpolate(value, inputRange, outputRange, opts?) — stack-buffered for zero heap allocs
 	setFn("interpolate", 3, func(r *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
 		x, err := argFloat(r, args, 0, 0)
 		if err != nil {
 			return engine.Undefined(), err
 		}
-		inRange, err := extractFloatSlice(r, argAt(args, 1))
+		var inBuf, outBuf [8]float64
+		inRange, err := extractFloatSliceInto(r, argAt(args, 1), inBuf[:0])
 		if err != nil {
 			return engine.Undefined(), r.TypeError("interpolate: inputRange must be an array of numbers")
 		}
-		outRange, err := extractFloatSlice(r, argAt(args, 2))
+		outRange, err := extractFloatSliceInto(r, argAt(args, 2), outBuf[:0])
 		if err != nil {
 			return engine.Undefined(), r.TypeError("interpolate: outputRange must be an array of numbers")
 		}
@@ -341,7 +517,8 @@ func buildMotionScriptBinding(r *engine.Realm, baseDir string, cache *assets.Cac
 		if err != nil {
 			return engine.Undefined(), err
 		}
-		inRange, err := extractFloatSlice(r, argAt(args, 1))
+		var inBuf [8]float64
+		inRange, err := extractFloatSliceInto(r, argAt(args, 1), inBuf[:0])
 		if err != nil {
 			return engine.Undefined(), r.TypeError("interpolateColor: inputRange must be an array of numbers")
 		}
@@ -583,12 +760,12 @@ func buildMotionScriptBinding(r *engine.Realm, baseDir string, cache *assets.Cac
 		n := int(math.Round(dur * float64(rate)))
 		pcm := make([]float32, n)
 		fnObj := fnVal.AsObject()
-		callArgs := make([]engine.Value, 2)
+		var callArgs [2]engine.Value
 		invRate := 1.0 / float64(rate)
 		for i := range n {
 			callArgs[0] = engine.NumberValue(float64(i) * invRate)
 			callArgs[1] = engine.IntValue(i)
-			v, err := r.CallObject(fnObj, engine.Undefined(), callArgs)
+			v, err := r.CallObject(fnObj, engine.Undefined(), callArgs[:])
 			if err != nil {
 				return engine.Undefined(), err
 			}
@@ -683,17 +860,37 @@ func buildEaseObject(r *engine.Realm) *engine.Object {
 	return easeObj
 }
 
-// buildFrameObject creates a rich Frame JS object backed by a render.Frame.
-func buildFrameObject(r *engine.Realm, f render.Frame, pixelW, pixelH int, scale float32) engine.Value {
+// buildFrameObject creates a monomorphic Frame JS object in 1 allocation using
+// the runtime's precomputed frameTmpl + shared Frame.prototype (zero method allocations).
+func buildFrameObject(st *realmState, r *engine.Realm, f render.Frame, pixelW, pixelH int, scale float32) engine.Value {
 	sc := float64(scale)
 	if sc <= 0 {
 		sc = 1
 	}
 	w := float64(pixelW) / sc
 	h := float64(pixelH) / sc
+	exact := f.Exact()
+	secs := f.Seconds()
 
-	obj := r.NewObject()
+	vals := [13]engine.Value{
+		engine.IntValue(f.Index()),
+		engine.NumberValue(exact),
+		engine.NumberValue(secs * 1000),
+		engine.NumberValue(secs),
+		engine.NumberValue(f.Progress()),
+		engine.IntValue(f.Count),
+		engine.NumberValue(f.FPS),
+		engine.NumberValue(w),
+		engine.NumberValue(h),
+		engine.IntValue(pixelW),
+		engine.IntValue(pixelH),
+		engine.NumberValue(sc),
+		moejs.Bool(f.Shows()),
+	}
+
+	obj := r.NewObjectFrom(st.frameTmpl, vals[:])
 	obj.SetInternal(frameHandle{
+		st:     st,
 		f:      f,
 		width:  w,
 		height: h,
@@ -701,160 +898,6 @@ func buildFrameObject(r *engine.Realm, f render.Frame, pixelW, pixelH int, scale
 		pixelW: pixelW,
 		pixelH: pixelH,
 	})
-
-	exact := f.Exact()
-	secs := f.Seconds()
-	obj.DefineOwnDataFast(r, kIndex, engine.IntValue(f.Index()), propWEC)
-	obj.DefineOwnDataFast(r, kExact, engine.NumberValue(exact), propWEC)
-	obj.DefineOwnDataFast(r, kTime, engine.NumberValue(secs*1000), propWEC)
-	obj.DefineOwnDataFast(r, kSeconds, engine.NumberValue(secs), propWEC)
-	obj.DefineOwnDataFast(r, kProgress, engine.NumberValue(f.Progress()), propWEC)
-	obj.DefineOwnDataFast(r, kCount, engine.IntValue(f.Count), propWEC)
-	obj.DefineOwnDataFast(r, kFPS, engine.NumberValue(f.FPS), propWEC)
-	obj.DefineOwnDataFast(r, kWidth, engine.NumberValue(w), propWEC)
-	obj.DefineOwnDataFast(r, kHeight, engine.NumberValue(h), propWEC)
-	obj.DefineOwnDataFast(r, kPixelWidth, engine.IntValue(pixelW), propWEC)
-	obj.DefineOwnDataFast(r, kPixelHeight, engine.IntValue(pixelH), propWEC)
-	obj.DefineOwnDataFast(r, kScale, engine.NumberValue(sc), propWEC)
-	obj.DefineOwnDataFast(r, kShows, moejs.Bool(f.Shows()), propWEC)
-
-	// Frame methods
-	obj.DefineOwnDataFast(r, engine.InternKey("interpolate"), engine.ObjectValue(
-		r.NewNativeFunction(r.InternGoString("interpolate"), 2, func(r *engine.Realm, this engine.Value, args []engine.Value) (engine.Value, error) {
-			fh, ok := thisFrameHandle(this)
-			if !ok {
-				return engine.Undefined(), r.TypeError("incompatible Frame receiver")
-			}
-			inRange, err := extractFloatSlice(r, argAt(args, 0))
-			if err != nil {
-				return engine.Undefined(), r.TypeError("frame.interpolate: inputRange must be an array of numbers")
-			}
-			outRange, err := extractFloatSlice(r, argAt(args, 1))
-			if err != nil {
-				return engine.Undefined(), r.TypeError("frame.interpolate: outputRange must be an array of numbers")
-			}
-			if len(inRange) < 2 || len(inRange) != len(outRange) {
-				return engine.Undefined(), r.RangeError("frame.interpolate: ranges must have equal length >= 2")
-			}
-			opt, err := parseInterpolationOpts(r, argAt(args, 2))
-			if err != nil {
-				return engine.Undefined(), err
-			}
-			return engine.NumberValue(fh.f.Interpolate(inRange, outRange, opt)), nil
-		}),
-	), propWEC)
-
-	obj.DefineOwnDataFast(r, engine.InternKey("interpolateColor"), engine.ObjectValue(
-		r.NewNativeFunction(r.InternGoString("interpolateColor"), 2, func(r *engine.Realm, this engine.Value, args []engine.Value) (engine.Value, error) {
-			fh, ok := thisFrameHandle(this)
-			if !ok {
-				return engine.Undefined(), r.TypeError("incompatible Frame receiver")
-			}
-			inRange, err := extractFloatSlice(r, argAt(args, 0))
-			if err != nil {
-				return engine.Undefined(), r.TypeError("frame.interpolateColor: inputRange must be an array of numbers")
-			}
-			colors, err := extractColorSlice(r, argAt(args, 1))
-			if err != nil {
-				return engine.Undefined(), r.TypeError("frame.interpolateColor: %s", err.Error())
-			}
-			if len(inRange) < 2 || len(inRange) != len(colors) {
-				return engine.Undefined(), r.RangeError("frame.interpolateColor: ranges must have equal length >= 2")
-			}
-			opt, err := parseInterpolationOpts(r, argAt(args, 2))
-			if err != nil {
-				return engine.Undefined(), err
-			}
-			c := render.InterpolateColor(fh.f.Exact(), inRange, colors, opt)
-			return engine.StringValue(r.InternGoString(color.FormatHex(c))), nil
-		}),
-	), propWEC)
-
-	obj.DefineOwnDataFast(r, engine.InternKey("spring"), engine.ObjectValue(
-		r.NewNativeFunction(r.InternGoString("spring"), 0, func(r *engine.Realm, this engine.Value, args []engine.Value) (engine.Value, error) {
-			fh, ok := thisFrameHandle(this)
-			if !ok {
-				return engine.Undefined(), r.TypeError("incompatible Frame receiver")
-			}
-			sp, delayFrames, fps := parseSpringOptions(r, argAt(args, 0), this)
-			tSec := fh.f.Seconds() - delayFrames/fps
-			if tSec <= 0 {
-				return engine.NumberValue(0), nil
-			}
-			return engine.NumberValue(sp.Progress(time.Duration(tSec * float64(time.Second)))), nil
-		}),
-	), propWEC)
-
-	obj.DefineOwnDataFast(r, engine.InternKey("springIn"), engine.ObjectValue(
-		r.NewNativeFunction(r.InternGoString("springIn"), 1, func(r *engine.Realm, this engine.Value, args []engine.Value) (engine.Value, error) {
-			fh, ok := thisFrameHandle(this)
-			if !ok {
-				return engine.Undefined(), r.TypeError("incompatible Frame receiver")
-			}
-			nFrames, err := argFloat(r, args, 0, 30)
-			if err != nil {
-				return engine.Undefined(), err
-			}
-			sp, delayFrames, fps := parseSpringOptions(r, argAt(args, 1), this)
-			if delayFrames != 0 {
-				tSec := fh.f.Seconds() - delayFrames/fps
-				if tSec <= 0 || nFrames <= 0 {
-					return engine.NumberValue(0), nil
-				}
-				settle := sp.SettleTime()
-				target := time.Duration(nFrames / fps * float64(time.Second))
-				if settle <= 0 || target <= 0 {
-					return engine.NumberValue(1), nil
-				}
-				return engine.NumberValue(sp.Progress(time.Duration(tSec * float64(time.Second) * float64(settle) / float64(target)))), nil
-			}
-			return engine.NumberValue(fh.f.SpringIn(sp, int(math.Round(nFrames)))), nil
-		}),
-	), propWEC)
-
-	obj.DefineOwnDataFast(r, engine.InternKey("shift"), engine.ObjectValue(
-		r.NewNativeFunction(r.InternGoString("shift"), 1, func(r *engine.Realm, this engine.Value, args []engine.Value) (engine.Value, error) {
-			fh, ok := thisFrameHandle(this)
-			if !ok {
-				return engine.Undefined(), r.TypeError("incompatible Frame receiver")
-			}
-			from, _ := argFloat(r, args, 0, 0)
-			count := 0
-			if len(args) >= 2 && args[1].IsNumber() {
-				count = int(math.Round(args[1].AsNumber()))
-			}
-			shifted := fh.f.Shift(int(math.Round(from)), count)
-			return buildFrameObject(r, shifted, fh.pixelW, fh.pixelH, float32(fh.scale)), nil
-		}),
-	), propWEC)
-
-	obj.DefineOwnDataFast(r, engine.InternKey("loop"), engine.ObjectValue(
-		r.NewNativeFunction(r.InternGoString("loop"), 1, func(r *engine.Realm, this engine.Value, args []engine.Value) (engine.Value, error) {
-			fh, ok := thisFrameHandle(this)
-			if !ok {
-				return engine.Undefined(), r.TypeError("incompatible Frame receiver")
-			}
-			n, _ := argFloat(r, args, 0, 0)
-			cnt := int(math.Round(n))
-			if cnt <= 0 {
-				return engine.Undefined(), r.RangeError("frame.loop: count must be > 0")
-			}
-			looped := fh.f.Loop(cnt)
-			return buildFrameObject(r, looped, fh.pixelW, fh.pixelH, float32(fh.scale)), nil
-		}),
-	), propWEC)
-
-	obj.DefineOwnDataFast(r, engine.InternKey("frames"), engine.ObjectValue(
-		r.NewNativeFunction(r.InternGoString("frames"), 1, func(r *engine.Realm, this engine.Value, args []engine.Value) (engine.Value, error) {
-			fh, ok := thisFrameHandle(this)
-			if !ok {
-				return engine.Undefined(), r.TypeError("incompatible Frame receiver")
-			}
-			secs, _ := argFloat(r, args, 0, 0)
-			return engine.IntValue(fh.f.Frames(time.Duration(secs * float64(time.Second)))), nil
-		}),
-	), propWEC)
-
 	return engine.ObjectValue(obj)
 }
 
@@ -866,7 +909,6 @@ func thisFrameHandle(v engine.Value) (frameHandle, bool) {
 	return fh, ok
 }
 
-// isPlainPropsObject returns true when v is a plain JS object (not null, not array, not VNode, not callable).
 func isPlainPropsObject(v engine.Value) bool {
 	if !v.IsObject() {
 		return false
@@ -906,30 +948,40 @@ func requireString(r *engine.Realm, v engine.Value, msg string) (string, error) 
 }
 
 func extractFloatSlice(r *engine.Realm, v engine.Value) ([]float64, error) {
+	return extractFloatSliceInto(r, v, nil)
+}
+
+// extractFloatSliceInto appends JS array numbers into dst (often stack-backed)
+// to avoid heap allocations in hot per-frame interpolate/padding/radius calls.
+func extractFloatSliceInto(r *engine.Realm, v engine.Value, dst []float64) ([]float64, error) {
 	if !engine.IsArray(v) {
 		return nil, fmt.Errorf("not an array")
 	}
 	arr := v.AsObject()
-	n := arr.ArrayLength()
-	out := make([]float64, n)
+	n := int(arr.ArrayLength())
+	if cap(dst) < n {
+		dst = make([]float64, n)
+	} else {
+		dst = dst[:n]
+	}
 	if arr.IsDenseArray() {
 		elems := arr.Elements()
-		for i := uint32(0); i < n && int(i) < len(elems); i++ {
+		for i := 0; i < n && i < len(elems); i++ {
 			ev := elems[i]
 			if ev.IsNumber() {
-				out[i] = ev.AsNumber()
+				dst[i] = ev.AsNumber()
 			} else {
 				f, err := r.ToNumber(ev)
 				if err != nil {
 					return nil, err
 				}
-				out[i] = f
+				dst[i] = f
 			}
 		}
-		return out, nil
+		return dst, nil
 	}
-	for i := uint32(0); i < n; i++ {
-		ev, err := arr.GetIndex(r, i)
+	for i := 0; i < n; i++ {
+		ev, err := arr.GetIndex(r, uint32(i))
 		if err != nil {
 			return nil, err
 		}
@@ -937,9 +989,9 @@ func extractFloatSlice(r *engine.Realm, v engine.Value) ([]float64, error) {
 		if err != nil {
 			return nil, err
 		}
-		out[i] = f
+		dst[i] = f
 	}
-	return out, nil
+	return dst, nil
 }
 
 func extractColorSlice(r *engine.Realm, v engine.Value) ([]style.Color, error) {
@@ -971,7 +1023,6 @@ func extractFloat32Samples(r *engine.Realm, v engine.Value) ([]float32, error) {
 		return nil, r.TypeError("samples must be Float32Array or number[]")
 	}
 	obj := v.AsObject()
-	// Zero-copy fast path for Float32Array
 	if obj.ClassName() == "Float32Array" {
 		if raw, ok := obj.BufferData(); ok && len(raw)%4 == 0 {
 			n := len(raw) / 4
@@ -1025,7 +1076,8 @@ func extractEasing(r *engine.Realm, v engine.Value) (ui.Easing, bool) {
 		}
 		if obj.IsCallable() {
 			return func(t float32) float32 {
-				res, err := r.CallObject(obj, engine.Undefined(), []engine.Value{engine.NumberValue(float64(t))})
+				arg := [1]engine.Value{engine.NumberValue(float64(t))}
+				res, err := r.CallObject(obj, engine.Undefined(), arg[:])
 				if err != nil || !res.IsNumber() {
 					return t
 				}
@@ -1171,7 +1223,6 @@ func parseGradientStops(r *engine.Realm, v engine.Value) ([]ui.GradientStop, err
 		if err != nil {
 			return nil, err
 		}
-		// Allow plain color strings (auto-spaced 0..1) or [color, at] or { color, at }
 		if elem.IsString() {
 			c, err := color.Parse(elem.AsString().GoString())
 			if err != nil {
@@ -1281,7 +1332,6 @@ func parseRadialGradient(r *engine.Realm, v engine.Value) (ui.RadialGradient, er
 		}
 		g.Stops = stops
 	} else {
-		// Allow { from, to } convenience
 		if fv, ok := o.GetOwnDataValue(kFrom); ok && fv.IsString() {
 			if tv, ok2 := o.GetOwnDataValue(kTo); ok2 && tv.IsString() {
 				c1, err1 := color.Parse(fv.AsString().GoString())

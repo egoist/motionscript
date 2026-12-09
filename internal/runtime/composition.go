@@ -299,8 +299,8 @@ func LoadComposition(prog *Program, ov Overrides) (*LoadedComposition, error) {
 				return
 			}
 
-			// Merge defaultProps with CLI --props once per worker.
 			r := workerRT.Realm()
+			st := newRealmState(r, prog.BaseDir, prog.Assets)
 			propsObj := r.NewObject()
 			if defVal, ok := cfgObj.GetOwnDataValue(kDefaultProps); ok && defVal.IsObject() {
 				do := defVal.AsObject()
@@ -316,12 +316,14 @@ func LoadComposition(prog *Program, ov Overrides) (*LoadedComposition, error) {
 			propsVal := engine.ObjectValue(propsObj)
 
 			bridge := &frameBridge{
-				r:       r,
-				baseDir: prog.BaseDir,
-				cache:   prog.Assets,
-				pixelW:  width,
-				pixelH:  height,
-				scale:   scale,
+				r:        r,
+				st:       st,
+				baseDir:  prog.BaseDir,
+				cache:    prog.Assets,
+				pixelW:   width,
+				pixelH:   height,
+				scale:    scale,
+				attrsBuf: make([]style.Attr, 0, 64),
 				onError: func(err error) {
 					lc.recordError(err, workerRT, ov.Colorize)
 				},
@@ -333,7 +335,7 @@ func LoadComposition(prog *Program, ov Overrides) (*LoadedComposition, error) {
 				}
 				ui.Untrack(func() struct{} {
 					bridge.hadErr = false
-					frameObj := buildFrameObject(r, f, width, height, scale)
+					frameObj := buildFrameObject(st, r, f, width, height, scale)
 					res, err := workerRT.CallFunction(rfn, exp, frameObj, propsVal)
 					if err != nil {
 						lc.recordError(err, workerRT, ov.Colorize)
