@@ -1,0 +1,7 @@
+.DS_Store
+/jsframe
+*.mp4
+*.mov
+*.m4v
+*.webm
+frames/
