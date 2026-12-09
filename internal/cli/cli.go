@@ -27,7 +27,7 @@ import (
 )
 
 // Version is overridden via ldflags at release build time.
-var Version = "0.1.0"
+var Version = "0.1.1"
 
 // Run executes the mos (MotionScript) CLI with args (typically os.Args[1:]).
 func Run(args []string) int {
