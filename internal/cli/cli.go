@@ -406,6 +406,11 @@ func runRender(args []string) error {
 			Progress:          pr.Update,
 		}
 		err = render.Video(rctx, loaded.Composition, output, renderOpts)
+		if err != nil && renderer == render.GPU && loaded.Err() == nil && gpuFailed(err) {
+			warnGPUFallback(err)
+			renderOpts.Renderer = render.CPU
+			err = render.Video(rctx, loaded.Composition, output, renderOpts)
+		}
 		if errors.Is(err, errors.ErrUnsupported) && encoderStr == "" && loaded.Err() == nil {
 			if _, lookErr := exec.LookPath("ffmpeg"); lookErr == nil {
 				renderOpts.Encoder = render.FFmpeg
@@ -516,10 +521,16 @@ func runStill(args []string) error {
 	}
 
 	start := time.Now()
-	img, err := render.Still(loaded.Composition, frameIdx, render.Options{
+	stillOpts := render.Options{
 		Renderer: renderer,
 		Workers:  1,
-	})
+	}
+	img, err := render.Still(loaded.Composition, frameIdx, stillOpts)
+	if err != nil && renderer == render.GPU && loaded.Err() == nil && gpuFailed(err) {
+		warnGPUFallback(err)
+		stillOpts.Renderer = render.CPU
+		img, err = render.Still(loaded.Composition, frameIdx, stillOpts)
+	}
 	if jsErr := loaded.Err(); jsErr != nil {
 		return jsErr
 	}
@@ -634,14 +645,20 @@ func runFrames(args []string) error {
 	pr := newProgressReporter(progOut, isTTY, cf.quiet, cf.jsonMode)
 
 	start := time.Now()
-	err = render.Images(rctx, loaded.Composition, output, render.Options{
+	imagesOpts := render.Options{
 		From:     fromFrame,
 		To:       toFrame,
 		Renderer: renderer,
 		Workers:  cf.workers,
 		Quality:  quality,
 		Progress: pr.Update,
-	})
+	}
+	err = render.Images(rctx, loaded.Composition, output, imagesOpts)
+	if err != nil && renderer == render.GPU && loaded.Err() == nil && gpuFailed(err) {
+		warnGPUFallback(err)
+		imagesOpts.Renderer = render.CPU
+		err = render.Images(rctx, loaded.Composition, output, imagesOpts)
+	}
 	if jsErr := loaded.Err(); jsErr != nil {
 		return jsErr
 	}
